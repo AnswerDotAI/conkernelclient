@@ -1,10 +1,6 @@
 """Race-condition regression tests: adversarial timing on the shell send path.
 
-`LockedSendChannel` serializes shell sends under a lock with a random 10-15ms sleep,
-widening the window between the sync zmq send path and the async receive side. The burst
-test then keeps many replies pending at once, so the background reader races every send.
-The parked-recv test is the minimal repro of the edge-triggered FD bug the Session patch
-fixes: a recv parked in poll(None) must still wake after a sync send consumes the FD edge.
+`LockedSendChannel` serializes shell sends under a lock with a random 10-15ms sleep, widening the window between the sync zmq send path and the async receive side. The burst test then keeps many replies pending at once, so the background reader races every send. The parked-recv test is the minimal repro of the edge-triggered FD bug the Session patch fixes: a recv parked in poll(None) must still wake after a sync send consumes the FD edge.
 """
 import asyncio, functools, random, threading, time
 from queue import Empty
