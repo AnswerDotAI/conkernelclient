@@ -33,7 +33,7 @@ dev = [
 Repository = "https://github.com/AnswerDotAI/conkernelclient"
 Documentation = "https://AnswerDotAI.github.io/conkernelclient/"
 
-[project.entry-points.nbdev]
+[project.entry-points.fastship]
 conkernelclient = "conkernelclient._modidx:d"
 
 [tool.setuptools.dynamic]
