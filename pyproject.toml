@@ -24,7 +24,6 @@ version = "0.0.24"
 dev = [
   "ipykernel",
   "ipymini>=0.1.17",
-  "ipyfuncs>=0.0.1",
   "pytest",
   "pytest-timeout",
 ]
