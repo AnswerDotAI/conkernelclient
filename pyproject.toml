@@ -4,7 +4,6 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "conkernelclient"
-dynamic = ["version"]
 description = "Concurrent-safe Jupyter KernelClient"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,6 +18,7 @@ dependencies = [
   'fastcore>=2.1.17',
   'jupywire>=0.1.9',
 ]
+version = "0.0.24"
 
 [project.optional-dependencies]
 dev = [
@@ -35,9 +35,6 @@ Documentation = "https://AnswerDotAI.github.io/conkernelclient/"
 
 [project.entry-points.fastship]
 conkernelclient = "conkernelclient._modidx:d"
-
-[tool.setuptools.dynamic]
-version = {attr = "conkernelclient.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["conkernelclient"]
