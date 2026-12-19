@@ -24,7 +24,7 @@ import time
 from fastcore.utils import nested_idx, patch
 from jupyter_client.kernelspec import KernelSpec
 from jupywire.ops import iopub_msgs, parent_id
-from .core import ConKernelClient, ConKernelManager, DeadKernelError
+from .core import ConKernelClient, ConKernelManager
 
 __all__ = ['run_kernel', 'reconnect', 'iter_timeout', 'iopub_streams', 'default_timeout']
 
@@ -113,11 +113,6 @@ async def iopub_flush(self:ConKernelClient, timeout:float=0.1) -> None:
     try:
         while True: await self.jmsgq.get('iopub', timeout=timeout)
     except Empty: pass
-
-
-@patch
-def _pre_ipy(self:ConKernelClient):
-    if not self.shell_channel.is_alive(): raise DeadKernelError()
 
 
 @patch
