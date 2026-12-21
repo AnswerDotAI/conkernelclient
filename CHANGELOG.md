@@ -2,6 +2,17 @@
 
 <!-- do not remove -->
 
+## 0.0.24
+
+### New Features
+
+- Remove unused ipyfuncs dev dependency and _pre_ipy hook ([#21](https://github.com/AnswerDotAI/conkernelclient/pull/21)), thanks to [@jph00](https://github.com/jph00)
+
+### Bug Fixes
+
+- Clean up failed kernel starts ([#22](https://github.com/AnswerDotAI/conkernelclient/pull/22)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.0.23
 
 ### Bugs Squashed
