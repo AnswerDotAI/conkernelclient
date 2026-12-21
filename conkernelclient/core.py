@@ -15,6 +15,7 @@ Readiness uses JEP 65 `iopub_welcome` when the kernel supports it and falls back
 # - order: 1
 # - title: Concurrent client and manager
 
+from functools import wraps
 from queue import Empty
 import asyncio, inspect, logging, time, zmq.asyncio
 
@@ -30,10 +31,9 @@ __all__ = ['ConKernelManager', 'ConKernelClient', 'apply_session_patch']
 _log = logging.getLogger(__name__)
 
 
-def _send(self, stream, msg_or_type, content=None, parent=None, ident=None,
-    buffers=None, track=False, header=None, metadata=None):
-    msg = self._orig_send(stream, msg_or_type, content=content, parent=parent,
-        ident=ident, buffers=buffers, track=track, header=header, metadata=metadata)
+@wraps(Session.send)
+def _send(self, stream, *args, **kwargs):
+    msg = self._orig_send(stream, *args, **kwargs)
     # Session.send sends via a sync shadow socket whose libzmq process_commands() can consume the
     # FD edge a buffered reply signalled; calling async .get(zmq.EVENTS) (never .getsockopt())
     # reschedules pyzmq's _handle_events for pending recv/poll futures.
@@ -52,14 +52,14 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
     "Drop-in `AsyncKernelClient` with concurrent-safe ZMQ sends, background channel pumps, and `jupywire` routing/eval mixins."
     def __init__(self, *args, **kwargs):
         apply_session_patch()
+        self._pumps = []
         for k in ('curve_publickey', 'curve_secretkey'):
             if isinstance(kwargs.get(k), str): kwargs[k] = kwargs[k].encode()
         super().__init__(*args, **kwargs)
 
     def _check_alive(self):
         if not self.channels_running: raise RuntimeError("Channels not running")
-        pumps = getattr(self, '_pumps', None)
-        if not pumps or any(t.done() for t in pumps): raise DeadKernelError('kernel died')
+        if not self._pumps or any(t.done() for t in self._pumps): raise DeadKernelError('kernel died')
 
     async def _deliver(self, msg):
         r = self.route(msg)
@@ -69,7 +69,6 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
         ch = getattr(self, f'{name}_channel')
         try:
             while True: await self._deliver(dict(await ch.get_msg(timeout=None), channel=name))
-        except asyncio.CancelledError: raise
         except Exception as e:
             _log.warning(f"{name} pump died: {e}")
             await self._deliver(_dead_status())
@@ -103,31 +102,24 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
         timeout:float=None, # Max seconds to wait (`None` waits indefinitely)
     ) -> None:
         "Wait for the kernel to be ready via JEP 65 `iopub_welcome` when supported, else `jupyter_client`'s probe loop."
-        deadline = time.monotonic() + timeout if timeout is not None else None
-        def _left():
-            if deadline is None: return 1.0
-            t = deadline - time.monotonic()
-            if t <= 0: raise RuntimeError(f"Kernel didn't respond in {timeout} seconds")
-            return min(t, 1.0)
-        async def _get(ch):
-            while True:
-                try: return await ch.get_msg(timeout=_left())
+        deadline = time.monotonic() + timeout if timeout is not None else float('inf')
+        async def receive(channel, probe=False):
+            while (remaining := deadline - time.monotonic()) > 0:
+                if probe: self.kernel_info()
+                try: return await channel.get_msg(timeout=min(remaining, 1))
                 except Empty:
                     if not await self._async_is_alive(): raise RuntimeError("Kernel died before replying to kernel_info")
-        msg = None
-        while msg is None:
-            self.kernel_info()
-            try: msg = await self.iopub_channel.get_msg(timeout=_left())
-            except Empty:
-                if not await self._async_is_alive(): raise RuntimeError("Kernel died before replying to kernel_info")
+            raise RuntimeError(f"Kernel didn't respond in {timeout} seconds")
+
+        msg = await receive(self.iopub_channel, probe=True)
         if msg['msg_type'] == 'iopub_welcome':
             mid = self.kernel_info()
-            while (reply := await _get(self.shell_channel))['parent_header'].get('msg_id') != mid: pass
+            while (reply := await receive(self.shell_channel))['parent_header'].get('msg_id') != mid: pass
             self._handle_kernel_info_reply(reply)
             while not (msg['msg_type'] == 'status' and msg['parent_header'].get('msg_id') == mid and msg['content']['execution_state'] == 'idle'):
-                msg = await _get(self.iopub_channel)
+                msg = await receive(self.iopub_channel)
         else:
-            while (reply := await _get(self.shell_channel))['msg_type'] != 'kernel_info_reply': pass
+            while (reply := await receive(self.shell_channel))['msg_type'] != 'kernel_info_reply': pass
             self._handle_kernel_info_reply(reply)
             while True:
                 try: await self.iopub_channel.get_msg(timeout=0.2)
@@ -172,15 +164,15 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
 
     def stop_channels(self) -> None:
         "Fail pending waiters, close ZMQ channels, and cancel background pump tasks synchronously."
-        if getattr(self, '_pumps', None): self.fail_waiters(RuntimeError("Channels stopped before reply"))
+        if self._pumps: self.fail_waiters(RuntimeError("Channels stopped before reply"))
         super().stop_channels()
-        for t in getattr(self, '_pumps', []): t.cancel()
+        for t in self._pumps: t.cancel()
         self._pumps = []
 
     async def astop_channels(self) -> None:
         "Fail pending waiters, cancel and await background pump tasks, then close ZMQ channels."
-        if getattr(self, '_pumps', None): self.fail_waiters(RuntimeError("Channels stopped before reply"))
-        for t in getattr(self, '_pumps', []):
+        if self._pumps: self.fail_waiters(RuntimeError("Channels stopped before reply"))
+        for t in self._pumps:
             t.cancel()
             try: await t
             except asyncio.CancelledError: pass
