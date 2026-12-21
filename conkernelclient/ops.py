@@ -43,8 +43,10 @@ async def run_kernel(
     if argv is not None: manager_kwargs['kernel_spec'] = KernelSpec(argv=argv, display_name=kernel_name)
     km = manager_cls(**manager_kwargs)
     await km.start_kernel(**kwargs)
-    kc = await km.client().start_channels()
-    try: yield km, kc
+    kc = km.client()
+    try:
+        await kc.start_channels()
+        yield km, kc
     finally:
         kc.stop_channels()
         await km.shutdown_kernel(now=True)
@@ -141,23 +143,23 @@ async def interrupt(self:ConKernelClient, timeout:float=5) -> dict:
 
 
 class _ReqProxy:
-    def __init__(self, kc, send, suffix='_request'): self.kc, self.send, self.suffix = kc, send, suffix
+    def __init__(self, send): self.send = send
     def __getattr__(self, name):
         if name.startswith('_'): raise AttributeError(name)
-        def _call(*, timeout=default_timeout, **content): return self.send(f"{name}{self.suffix}", timeout=timeout, **content)
+        def _call(*, timeout=default_timeout, **content): return self.send(f"{name}_request", timeout=timeout, **content)
         return _call
 
 
 @patch(as_prop=True)
 def cmd(self:ConKernelClient):
     "Shell requests as attribute calls (`await kc.cmd.history(...)` sends `history_request`)."
-    return _ReqProxy(self, self.shell_request)
+    return _ReqProxy(self.shell_request)
 
 
 @patch(as_prop=True)
 def ctl(self:ConKernelClient):
     "Control requests as attribute calls (`await kc.ctl.shutdown(restart=True)` sends `shutdown_request`)."
-    return _ReqProxy(self, self.control_request)
+    return _ReqProxy(self.control_request)
 
 
 class _DapProxy:
