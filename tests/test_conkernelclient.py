@@ -1,11 +1,10 @@
-import asyncio, os, pytest
+import asyncio, pytest
 from queue import Empty
-from jupyter_client.kernelspec import KernelSpec
 from jupyter_client.session import Session
 from jupywire.ops import EvalError, parse_expr
 from jupywire.route import DeadKernelError, JmsgQueues, OUTPUT_MSGS
 from fastcore.nbio import msg2out, msgs2outs
-from conkernelclient import ConKernelManager, iopub_streams, reconnect, run_kernel
+from conkernelclient import iopub_streams, reconnect, run_kernel
 
 
 def _mini_argv(): return ["ipymini", "-f", "{connection_file}"]
@@ -69,14 +68,14 @@ def test_core_routing_ops_and_proxies():
     asyncio.run(run())
 
 
-def test_readiness_fallback_without_welcome():
+def test_ready_during_other_client_traffic():
     async def run():
-        spec = KernelSpec(argv=_mini_argv(), display_name="ipymini")
-        km = ConKernelManager(kernel_spec=spec, session=Session(key=b"x"))
-        await km.start_kernel(env=dict(os.environ, IPYMINI_IOPUB_XPUB="0"))
-        try:
-            kc = await km.client().start_channels()
-            assert (await kc.reply("1 + 1", timeout=5))["content"]["status"] == "ok"
-            await kc.astop_channels()
-        finally: await km.shutdown_kernel(now=True)
+        async with run_kernel() as (km, kc):
+            peer = km.client(session=Session(key=km.session.key))
+            try:
+                async with asyncio.timeout(3), asyncio.TaskGroup() as group:
+                    ready = group.create_task(peer.start_channels())
+                    while not ready.done(): await kc.cmd.kernel_info()
+                assert (await peer.reply("1 + 1", timeout=5))["content"]["status"] == "ok"
+            finally: await peer.astop_channels()
     asyncio.run(run())
