@@ -10,7 +10,7 @@ async with run_kernel("ipymini", ["ipymini", "-f", "{connection_file}"]) as (km,
     assert a["content"]["status"] == "ok" and b["content"]["status"] == "ok"
 ```
 
-Readiness uses JEP 65 `iopub_welcome` when the kernel supports it and falls back to `jupyter_client`'s probe loop otherwise. Transport loss or three consecutive missed heartbeat echoes synthesize a `dead` status that fails pending waiters with `DeadKernelError`; calling `send` on a closed socket raises `DeadKernelError`, and calling `execute` while channels are stopped raises `RuntimeError`.
+After the first IOPub message (JEP 65 welcome or other traffic), the client waits for its own probe to finish. Other clients can continue publishing. Transport loss or three consecutive missed heartbeat echoes synthesize a `dead` status that fails pending waiters with `DeadKernelError`; calling `send` on a closed socket raises `DeadKernelError`, and calling `execute` while channels are stopped raises `RuntimeError`.
 """
 # - order: 1
 # - title: Concurrent client and manager
@@ -21,7 +21,7 @@ import asyncio, inspect, logging, time, zmq.asyncio
 
 from jupyter_client import AsyncKernelClient, AsyncKernelManager
 from jupyter_client.session import Session
-from jupywire.ops import EvalOps
+from jupywire.ops import EvalOps, parent_id
 from jupywire.route import DeadKernelError, RouterOps
 from traitlets import Type, default
 from zmq.error import ZMQError
@@ -101,7 +101,7 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
         self,
         timeout:float=None, # Max seconds to wait (`None` waits indefinitely)
     ) -> None:
-        "Wait for the kernel to be ready via JEP 65 `iopub_welcome` when supported, else `jupyter_client`'s probe loop."
+        "Wait for a kernel-info probe's reply and its matching idle status."
         deadline = time.monotonic() + timeout if timeout is not None else float('inf')
         async def receive(channel, probe=False):
             while (remaining := deadline - time.monotonic()) > 0:
@@ -111,19 +111,14 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
                     if not await self._async_is_alive(): raise RuntimeError("Kernel died before replying to kernel_info")
             raise RuntimeError(f"Kernel didn't respond in {timeout} seconds")
 
-        msg = await receive(self.iopub_channel, probe=True)
-        if msg['msg_type'] == 'iopub_welcome':
-            mid = self.kernel_info()
-            while (reply := await receive(self.shell_channel))['parent_header'].get('msg_id') != mid: pass
-            self._handle_kernel_info_reply(reply)
-            while not (msg['msg_type'] == 'status' and msg['parent_header'].get('msg_id') == mid and msg['content']['execution_state'] == 'idle'):
-                msg = await receive(self.iopub_channel)
-        else:
-            while (reply := await receive(self.shell_channel))['msg_type'] != 'kernel_info_reply': pass
-            self._handle_kernel_info_reply(reply)
-            while True:
-                try: await self.iopub_channel.get_msg(timeout=0.2)
-                except Empty: break
+        # Once IOPub is live, both channels will see the next probe even on kernels without iopub_welcome.
+        await receive(self.iopub_channel, probe=True)
+        mid = self.kernel_info()
+        while parent_id(reply := await receive(self.shell_channel)) != mid: pass
+        self._handle_kernel_info_reply(reply)
+        while True:
+            msg = await receive(self.iopub_channel)
+            if parent_id(msg)==mid and msg['msg_type']=='status' and msg['content']['execution_state']=='idle': return
 
     def send(
         self,
