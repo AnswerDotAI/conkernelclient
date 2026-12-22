@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.0.25
+
+### Bug Fixes
+
+- Let kernel clients finish connecting while other clients publish output ([#23](https://github.com/AnswerDotAI/conkernelclient/pull/23)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.0.24
 
 ### New Features
