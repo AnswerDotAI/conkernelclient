@@ -89,11 +89,11 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
         control:bool=True, # Start control channel and pump
     ) -> "ConKernelClient": # `self`, ready for requests
         "Start ZMQ channels, wait for kernel readiness, and launch background router pumps and heartbeat watcher."
-        super().start_channels(shell=shell, iopub=iopub, stdin=stdin, hb=hb, control=control)
+        channels = dict(shell=shell, iopub=iopub, stdin=stdin, control=control)
+        super().start_channels(hb=hb, **channels)
         await self.wait_for_ready()
         self._init_router()
-        chans = [c for c, on in (('shell', shell), ('iopub', iopub), ('stdin', stdin), ('control', control)) if on]
-        self._pumps = [asyncio.create_task(self._pump(c)) for c in chans]
+        self._pumps = [asyncio.create_task(self._pump(c)) for c,on in channels.items() if on]
         if hb: self._pumps.append(asyncio.create_task(self._watch_hb()))
         return self
 
@@ -149,13 +149,11 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
         self._check_alive()
         if user_expressions is None: user_expressions = {}
         if allow_stdin is None: allow_stdin = self.allow_stdin
-        msg = self.session.msg("execute_request", dict(code=code, silent=silent, store_history=store_history,
-            user_expressions=user_expressions, allow_stdin=allow_stdin, stop_on_error=stop_on_error), metadata=metadata)
-        if buffers: msg["buffers"] = buffers
-        if msg_id is not None: msg["header"]["msg_id"] = msg_id
-        if subshell_id is not None: msg["header"]["subshell_id"] = subshell_id
+        content = dict(code=code, silent=silent, store_history=store_history,
+            user_expressions=user_expressions, allow_stdin=allow_stdin, stop_on_error=stop_on_error)
+        msg = self._request_msg('execute_request', content, metadata, buffers, msg_id, subshell_id)
         self.send(msg, 'shell')
-        return msg["header"]["msg_id"]
+        return msg["msg_id"]
 
     def stop_channels(self) -> None:
         "Fail pending waiters, close ZMQ channels, and cancel background pump tasks synchronously."
