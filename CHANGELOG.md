@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.0.26
+
+### Bug Fixes
+
+- Keep execution request IDs consistent across message fields ([#24](https://github.com/AnswerDotAI/conkernelclient/pull/24)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.0.25
 
 ### Bug Fixes
