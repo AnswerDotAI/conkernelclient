@@ -18,7 +18,7 @@ dependencies = [
   'fastcore>=2.1.17',
   'jupywire>=0.1.19',
 ]
-version = "0.0.26"
+version = "0.0.27"
 
 [project.optional-dependencies]
 dev = [
