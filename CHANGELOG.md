@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.0.27
+
+### Bug Fixes
+
+- Preserve message callbacks registered before kernel startup ([#25](https://github.com/AnswerDotAI/conkernelclient/pull/25)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.0.26
 
 ### Bug Fixes
