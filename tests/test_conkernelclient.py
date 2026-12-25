@@ -72,10 +72,13 @@ def test_ready_during_other_client_traffic():
     async def run():
         async with run_kernel() as (km, kc):
             peer = km.client(session=Session(key=km.session.key))
+            qs = JmsgQueues(peer)
             try:
+                with pytest.raises(RuntimeError): await peer.request("kernel_info_request", timeout=1)
                 async with asyncio.timeout(3), asyncio.TaskGroup() as group:
                     ready = group.create_task(peer.start_channels())
                     while not ready.done(): await kc.cmd.kernel_info()
                 assert (await peer.reply("1 + 1", timeout=5))["content"]["status"] == "ok"
+                assert (await qs.jmsg_for("execute_result", queue="iopub", timeout=1))["content"]["data"]["text/plain"] == "2"
             finally: await peer.astop_channels()
     asyncio.run(run())

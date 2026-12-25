@@ -56,10 +56,7 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
         for k in ('curve_publickey', 'curve_secretkey'):
             if isinstance(kwargs.get(k), str): kwargs[k] = kwargs[k].encode()
         super().__init__(*args, **kwargs)
-
-    def _check_alive(self):
-        if not self.channels_running: raise RuntimeError("Channels not running")
-        if not self._pumps or any(t.done() for t in self._pumps): raise DeadKernelError('kernel died')
+        self._init_router()
 
     async def _deliver(self, msg):
         r = self.route(msg)
@@ -92,7 +89,6 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
         channels = dict(shell=shell, iopub=iopub, stdin=stdin, control=control)
         super().start_channels(hb=hb, **channels)
         await self.wait_for_ready()
-        self._init_router()
         self._pumps = [asyncio.create_task(self._pump(c)) for c,on in channels.items() if on]
         if hb: self._pumps.append(asyncio.create_task(self._watch_hb()))
         return self
@@ -126,6 +122,8 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
         channel:str, # Target channel name (`'shell'`, `'control'`, `'stdin'`)
     ) -> None:
         "Transmit a built message dict on `channel`, raising `DeadKernelError` if the socket is closed."
+        if not self._pumps or not self.channels_running: raise RuntimeError("Channels not running")
+        if any(t.done() for t in self._pumps): raise DeadKernelError('kernel died')
         ch = getattr(self, f'{channel}_channel')
         try:
             if msg.get('buffers'): self.session.send(ch.socket, msg, buffers=msg['buffers'])
@@ -146,7 +144,6 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
         buffers:list=None,         # Optional trailing binary frames
     ) -> str:                      # `msg_id` of the sent `execute_request`
         "Send a fire-and-forget `execute_request` on shell and return its `msg_id`."
-        self._check_alive()
         if user_expressions is None: user_expressions = {}
         if allow_stdin is None: allow_stdin = self.allow_stdin
         content = dict(code=code, silent=silent, store_history=store_history,
