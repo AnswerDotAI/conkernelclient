@@ -3,7 +3,7 @@ r"""High-level async kernel operations, lifecycle helpers, and protocol proxies 
 Importing `conkernelclient.ops` is side-effect free (does not patch `Session.send`) and attaches convenience methods and properties onto `ConKernelClient`:
 
 - Execution and iopub: `exec_drain`, `exec_ok`, `iopub_drain`, `iopub_flush`.
-- Protocol requests and proxies: `shell_request`, `control_request`, `input_reply`, `interrupt`, plus `kc.cmd.<name>(...)` (shell), `kc.ctl.<name>(...)` (control), and stateful `kc.dap.<command>(...)` (Debug Adapter Protocol; trailing `_` escapes Python keywords like `continue_`).
+- Protocol requests and proxies: `shell_request`, `control_request`, `input_reply`, `interrupt`, plus `kc.cmd.<name>(...)` (shell) and `kc.ctl.<name>(...)` (control).
 
 Use `run_kernel` to launch and tear down a kernel cleanly, `reconnect` to restart and obtain fresh channels, and `iter_timeout` / `iopub_streams` when building wait loops or filtering stream outputs.
 
@@ -160,23 +160,3 @@ def cmd(self:ConKernelClient):
 def ctl(self:ConKernelClient):
     "Control requests as attribute calls (`await kc.ctl.shutdown(restart=True)` sends `shutdown_request`)."
     return _ReqProxy(self.control_request)
-
-
-class _DapProxy:
-    def __init__(self, kc): self.kc, self.seq = kc, 0
-    def __getattr__(self, command):
-        if command.startswith('_'): raise AttributeError(command)
-        if command.endswith('_') and not command.endswith('__'): command = command[:-1]
-        async def _call(*, timeout=default_timeout, full=False, **arguments):
-            self.seq += 1
-            r = await self.kc.control_request('debug_request', timeout=timeout,
-                type='request', seq=self.seq, command=command, arguments=arguments)
-            return r if full else r['content']
-        return _call
-
-
-@patch(as_prop=True)
-def dap(self:ConKernelClient):
-    "Stateful Debug Adapter Protocol proxy cached per client (`await kc.dap.stackTrace(threadId=1)`)."
-    if getattr(self, '_dap', None) is None: self._dap = _DapProxy(self)
-    return self._dap

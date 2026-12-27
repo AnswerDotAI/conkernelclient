@@ -31,4 +31,4 @@ async with run_kernel() as (km, kc):
     outs = await kc.exec_outs('print(x + y)')
 ```
 
-See `conkernelclient.core` for lifecycle, readiness, and death detection, and `conkernelclient.ops` for execution composites, `eval`/`eval_expr`, `cmd`/`ctl`/`dap` proxies, and `reconnect`.
+See `conkernelclient.core` for lifecycle, readiness, and death detection, and `conkernelclient.ops` for execution composites, `eval`/`eval_expr`, `cmd`/`ctl` proxies, and `reconnect`. `jupywire.route.RouterOps` provides `kc.dap` for debugger commands.
