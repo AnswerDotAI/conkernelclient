@@ -16,7 +16,7 @@ classifiers = [
 dependencies = [
   'jupyter_client',
   'fastcore>=2.1.17',
-  'jupywire>=0.1.23',
+  "jupywire>=0.1.24",
 ]
 version = "0.0.28"
 
