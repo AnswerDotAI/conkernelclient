@@ -152,21 +152,22 @@ class ConKernelClient(RouterOps, EvalOps, AsyncKernelClient):
         self.send(msg, 'shell')
         return msg["msg_id"]
 
+    def _cancel_pumps(self):
+        pumps,self._pumps = self._pumps,[]
+        if pumps: self.fail_waiters(RuntimeError("Channels stopped before reply"))
+        for t in pumps: t.cancel()
+        return pumps
+
     def stop_channels(self) -> None:
-        "Fail pending waiters, close ZMQ channels, and cancel background pump tasks synchronously."
-        if self._pumps: self.fail_waiters(RuntimeError("Channels stopped before reply"))
+        "Fail pending waiters, cancel background pumps, and close ZMQ channels synchronously."
+        self._cancel_pumps()
         super().stop_channels()
-        for t in self._pumps: t.cancel()
-        self._pumps = []
 
     async def astop_channels(self) -> None:
         "Fail pending waiters, cancel and await background pump tasks, then close ZMQ channels."
-        if self._pumps: self.fail_waiters(RuntimeError("Channels stopped before reply"))
-        for t in self._pumps:
-            t.cancel()
+        for t in self._cancel_pumps():
             try: await t
             except asyncio.CancelledError: pass
-        self._pumps = []
         super().stop_channels()
 
 
