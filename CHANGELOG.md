@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.0.28
+
+### New Features
+
+- Expose subshell controls and cancel channel readers before closing sockets ([#26](https://github.com/AnswerDotAI/conkernelclient/pull/26)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.0.27
 
 ### Bug Fixes
